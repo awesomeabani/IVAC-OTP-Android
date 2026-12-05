@@ -5,7 +5,6 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.os.Build
@@ -31,14 +30,14 @@ class MainActivity : Activity() {
     private lateinit var settingsBox: LinearLayout
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-
     private val channelId = "ivac_bridge_notifications"
 
     private fun prefs() = EncryptedSharedPreferences.create(
         this,
         "ivac_secure_settings",
         MasterKey.Builder(this)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build(),
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
@@ -73,7 +72,7 @@ class MainActivity : Activity() {
         }
 
         status = TextView(this).apply {
-            text = "সংযোগের অবস্থা পরীক্ষা করা হয়নি"
+            text = "সংযোগের অবস্থা পরীক্ষা করা হচ্ছে..."
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(0xFF333333.toInt())
@@ -113,7 +112,7 @@ class MainActivity : Activity() {
         settingsBox.addView(saveTest, matchWidth())
 
         val permissionButton = Button(this).apply {
-            text = "SMS Permission দিন"
+            text = "SMS Permission পরীক্ষা করুন"
             setOnClickListener { requestSmsPermission() }
         }
 
@@ -133,6 +132,10 @@ class MainActivity : Activity() {
 
         setContentView(outer)
 
+        val p = prefs()
+        urlInput.setText(p.getString("worker_url", "") ?: "")
+        tokenInput.setText(p.getString("bridge_token", "") ?: "")
+
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(
                 this, Manifest.permission.POST_NOTIFICATIONS
@@ -144,10 +147,6 @@ class MainActivity : Activity() {
                 102
             )
         }
-
-        val p = prefs()
-        urlInput.setText(p.getString("worker_url", "") ?: "")
-        tokenInput.setText(p.getString("bridge_token", "") ?: "")
 
         if (ContextCompat.checkSelfPermission(
                 this, Manifest.permission.RECEIVE_SMS
@@ -225,7 +224,7 @@ class MainActivity : Activity() {
                 101
             )
         } else {
-            status.text = "SMS Permission দেওয়া আছে।"
+            status.text = "SMS Permission চালু আছে।"
         }
     }
 
@@ -236,11 +235,22 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 
-        if (requestCode == 101) {
-            status.text = if (
-                grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-            ) "SMS Permission চালু হয়েছে।"
-            else "SMS Permission দেওয়া হয়নি।"
+        when (requestCode) {
+            101 -> {
+                status.text = if (
+                    grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+                ) {
+                    "SMS Permission চালু হয়েছে।"
+                } else {
+                    "SMS Permission দেওয়া হয়নি।"
+                }
+            }
+
+            102 -> {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    status.text = "Notification Permission চালু হয়েছে।"
+                }
+            }
         }
     }
 
@@ -262,7 +272,7 @@ class MainActivity : Activity() {
             .putString("bridge_token", t)
             .apply()
 
-        status.text = "সংযোগ পরীক্ষা হচ্ছে..."
+        status.text = "Worker সংযোগ পরীক্ষা হচ্ছে..."
 
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -271,18 +281,15 @@ class MainActivity : Activity() {
 
             if (result == null) {
                 status.text = "Worker সংযোগ সফল। IVAC SMS-এর অপেক্ষায় আছে।"
-                settingsBox.visibility = View.GONE
+                status.setTextColor(0xFF16803C.toInt())
                 showNotification(
                     "Connection Successful",
                     "IVAC OTP Bridge Worker-এর সঙ্গে সংযুক্ত হয়েছে।"
                 )
             } else {
                 status.text = "সংযোগ ব্যর্থ: $result"
-                settingsBox.visibility = View.VISIBLE
-                showNotification(
-                    "Connection Failed",
-                    "Worker সংযোগ ব্যর্থ: $result"
-                )
+                status.setTextColor(0xFFCC2222.toInt())
+                showNotification("Connection Failed", result)
             }
         }
     }
@@ -294,7 +301,6 @@ class MainActivity : Activity() {
 
         if (u.isNullOrBlank() || t.isNullOrBlank()) {
             status.text = "প্রথমে Worker URL ও Token সেট করুন।"
-            settingsBox.visibility = View.VISIBLE
             return
         }
 
@@ -304,10 +310,10 @@ class MainActivity : Activity() {
 
         if (result == null) {
             status.text = "Worker সংযোগ সফল। IVAC SMS-এর অপেক্ষায় আছে।"
-            settingsBox.visibility = View.GONE
+            status.setTextColor(0xFF16803C.toInt())
         } else {
             status.text = "Worker সংযোগ ব্যর্থ: $result"
-            settingsBox.visibility = View.VISIBLE
+            status.setTextColor(0xFFCC2222.toInt())
             showNotification("Connection Failed", result)
         }
     }
